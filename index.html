@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Quick Reconciliation Tool</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg,#f3f7fb,#dbe7f7);
+    margin:0;
+}
+.container {
+    width:95%;
+    margin:30px auto;
+    background:white;
+    padding:25px;
+    border-radius:14px;
+    box-shadow:0 10px 25px rgba(0,0,0,0.08);
+}
+h1 { text-align:center; color:#1f3c88; }
+.file-card {
+    border:1px solid #e3e3e3;
+    padding:15px;
+    border-radius:10px;
+    margin-top:15px;
+    background:#f9fbff;
+}
+.file-card h3 { margin-top:0; color:#1f3c88; }
+select, button {
+    padding:8px 12px;
+    margin:6px 4px;
+    border-radius:6px;
+    border:1px solid #ccc;
+}
+button {
+    background:#1f3c88;
+    color:white;
+    font-weight:600;
+    cursor:pointer;
+}
+button:hover { background:#16326d; }
+
+table {
+    width:100%;
+    border-collapse:collapse;
+    margin-top:20px;
+}
+th,td {
+    padding:10px;
+    border:1px solid #ddd;
+}
+th {
+    background:#1f3c88;
+    color:white;
+}
+
+.card {
+    flex:1;
+    padding:15px;
+    border-radius:10px;
+    text-align:center;
+    color:white;
+    font-weight:600;
+}
+
+.filter-dropdown {
+    position: absolute;
+    background: #ffffff;
+    border: 1px solid #ccc;
+    max-height: 220px;
+    overflow-y: auto;
+    z-index: 1000;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    color: #000000;          /* ✅ Force black text */
+    font-size: 14px;
+}
+
+.filter-dropdown div {
+    padding: 6px 12px;
+    cursor: pointer;
+    color: #000000;          /* ✅ Force black text */
+    background: #ffffff;     /* Ensure white background */
+}
+
+.filter-dropdown div:hover {
+    background: #f2f2f2;
+    color: #000000;
+}
+
+.total { background:#1f3c88; }
+.matchCard { background:#28a745; }
+.unmatchCard { background:#dc3545; }
+.missingCard { background:#ff9800; }
+
+.card h3 {
+    margin:0;
+    font-size:24px;
+}
+.card p {
+    margin:5px 0 0;
+}
+
+.header-banner {
+    background: linear-gradient(135deg, #1f3c88, #1565c0);
+    color: white;
+    padding: 35px 20px;
+    border-radius: 18px;
+    text-align: center;
+    margin-bottom: 35px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.18);
+}
+
+.header-banner h1 {
+    margin: 0;
+    font-size: 42px;              /* Increased size */
+    letter-spacing: 3px;
+    font-weight: 800;
+    color: #ffffff;               /* Force white */
+}
+
+.subtitle {
+    margin-top: 12px;
+    font-size: 18px;
+    opacity: 0.95;
+}
+
+.header-meta {
+    margin-top: 18px;
+    display: flex;
+    justify-content: center;
+    gap: 30px;
+    flex-wrap: wrap;
+    font-size: 14px;
+    opacity: 0.95;
+}
+
+.header-meta span {
+    white-space: nowrap;
+}
+
+.header-meta a {
+    color: #ffd966;
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.header-meta a:hover {
+    text-decoration: underline;
+}
+
+.match { background:#d4edda; color:#155724; font-weight:bold; }
+.unmatch { background:#f8d7da; color:#721c24; font-weight:bold; }
+.controls { text-align:center; margin-top:20px; }
+</style>
+</head>
+
+<body>
+<div class="container">
+<div class="header-banner">
+    <h1>QUICK RECONCILIATION TOOL</h1>
+
+    <p class="subtitle">
+        Upload Excel files to compare and validate data instantly.
+    </p>
+
+    <div class="header-meta">
+        <span>⚡ Tool developed by <strong>CA Praveen Kadiyala</strong></span>
+        <span>📧 Contact: <a href="mailto:Praveencaai@gmail.com">Praveencaai@gmail.com</a></span>
+        <span>🌐 About: <a href="https://praveenkadiyalabio.netlify.app" target="_blank">praveenkadiyalabio.netlify.app</a></span>
+    </div>
+</div>
+
+<input type="file" id="fileInput" multiple accept=".xlsx,.xls">
+
+<div id="fileSelections"></div>
+
+<div class="controls">
+<button onclick="reconcile()">Reconcile</button>
+<button onclick="exportExcel()">Export</button>
+</div>
+
+<div id="resultContainer"></div>
+</div>
+
+<script>
+
+let filesData = [];
+
+document.getElementById("fileInput").addEventListener("change", function(e){
+    filesData = [];
+    document.getElementById("fileSelections").innerHTML = "";
+
+    Array.from(e.target.files).forEach((file,index)=>{
+        const reader = new FileReader();
+        reader.onload = function(event){
+            const data = new Uint8Array(event.target.result);
+            const workbook = XLSX.read(data,{type:"array"});
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const json = XLSX.utils.sheet_to_json(sheet);
+
+            filesData.push({
+                name:file.name,
+                data:json
+            });
+
+            createFileCard(file.name,json,index);
+        };
+        reader.readAsArrayBuffer(file);
+    });
+});
+
+function createFileCard(fileName,data,index){
+
+    if(!data.length) return;
+
+    const headers = Object.keys(data[0]);
+
+    let html = `
+    <div class="file-card">
+        <h3>📂 ${fileName}</h3>
+
+        <label>Column to Match:</label>
+        <select id="key_${index}">
+            ${headers.map(h=>`<option value="${h}">${h}</option>`).join("")}
+        </select>
+
+        <label>Amount Column 1:</label>
+        <select id="amt1_${index}">
+            <option value="">-- Select --</option>
+            ${headers.map(h=>`<option value="${h}">${h}</option>`).join("")}
+        </select>
+
+        <label>Amount Column 2:</label>
+        <select id="amt2_${index}">
+            <option value="">-- Select --</option>
+            ${headers.map(h=>`<option value="${h}">${h}</option>`).join("")}
+        </select>
+
+        <label>Amount Column 3:</label>
+        <select id="amt3_${index}">
+            <option value="">-- Select --</option>
+            ${headers.map(h=>`<option value="${h}">${h}</option>`).join("")}
+        </select>
+
+    </div>`;
+
+    document.getElementById("fileSelections").innerHTML += html;
+}
+
+function reconcile(){
+
+    if(filesData.length !== 2){
+        alert("Currently component comparison supports exactly 2 files.");
+        return;
+    }
+
+    let fileNames = filesData.map(f => f.name.replace(/\.[^/.]+$/, ""));
+
+    let groupedFiles = [];
+
+    filesData.forEach((file,index)=>{
+
+        const keyCol = document.getElementById(`key_${index}`).value;
+
+        const amtCols = [
+            document.getElementById(`amt1_${index}`).value,
+            document.getElementById(`amt2_${index}`).value,
+            document.getElementById(`amt3_${index}`).value
+        ].filter(c => c !== "");
+
+        if(amtCols.length === 0){
+            alert("Select at least one Amount Column for each file.");
+            return;
+        }
+
+        let groupMap = new Map();
+
+        file.data.forEach(row=>{
+
+            const key = row[keyCol];
+
+            if(!groupMap.has(key)){
+                groupMap.set(key, {});
+            }
+
+            let obj = groupMap.get(key);
+
+            amtCols.forEach(col=>{
+                let val = parseFloat(row[col]) || 0;
+                obj[col] = (obj[col] || 0) + val;
+            });
+        });
+
+        groupedFiles.push({
+            data: groupMap,
+            columns: amtCols
+        });
+    });
+
+    let allKeys = new Set();
+    groupedFiles.forEach(f=>{
+        f.data.forEach((v,k)=> allKeys.add(k));
+    });
+
+    let results = [];
+
+    allKeys.forEach(key=>{
+
+        let row = { Key: key };
+
+        let file1Data = groupedFiles[0].data.get(key);
+        let file2Data = groupedFiles[1].data.get(key);
+
+        groupedFiles[0].columns.forEach((col1, idx)=>{
+
+            let col2 = groupedFiles[1].columns[idx];
+
+            let val1 = file1Data ? (file1Data[col1] || 0) : null;
+            let val2 = file2Data ? (file2Data[col2] || 0) : null;
+
+            row[`f1_${col1}`] = val1;
+            row[`f2_${col2}`] = val2;
+
+            let status = "Match";
+
+            if(val1 === null || val2 === null){
+                status = "Missing";
+            }
+            else if(val1 !== val2){
+                status = "Unmatched";
+            }
+
+            row[`status_${idx}`] = status;
+        });
+
+        results.push(row);
+    });
+
+    renderComponentTable(results, groupedFiles, fileNames);
+}
+
+function renderComponentTable(data, groupedFiles, fileNames){
+
+    let html = `<table id="resultTable"><thead><tr><th>Key <span class="filter-icon" onclick="toggleFilter(0)">🔽</span></th>`;
+
+    let columnIndex = 1;
+    let totalColumns = 1;
+
+    groupedFiles[0].columns.forEach((col1, idx)=>{
+
+        let col2 = groupedFiles[1].columns[idx];
+
+        html += `<th>${fileNames[0]} - ${col1} <span class="filter-icon" onclick="toggleFilter(${columnIndex})">🔽</span></th>`;
+        columnIndex++;
+        html += `<th>${fileNames[1]} - ${col2} <span class="filter-icon" onclick="toggleFilter(${columnIndex})">🔽</span></th>`;
+        columnIndex++;
+        html += `<th>Status <span class="filter-icon" onclick="toggleFilter(${columnIndex})">🔽</span></th>`;
+        columnIndex++;
+
+        totalColumns += 3;
+    });
+
+    html += `</tr></thead><tbody>`;
+
+    data.forEach(row=>{
+
+        html += `<tr><td>${row.Key}</td>`;
+
+        groupedFiles[0].columns.forEach((col1, idx)=>{
+
+            let col2 = groupedFiles[1].columns[idx];
+
+            let val1 = row[`f1_${col1}`];
+            let val2 = row[`f2_${col2}`];
+            let status = row[`status_${idx}`];
+
+            let f1 = val1 !== null && val1 !== undefined ?
+                Number(val1).toLocaleString('en-IN',{minimumFractionDigits:2}) : "";
+
+            let f2 = val2 !== null && val2 !== undefined ?
+                Number(val2).toLocaleString('en-IN',{minimumFractionDigits:2}) : "";
+
+            html += `<td>${f1}</td>`;
+            html += `<td>${f2}</td>`;
+            html += `<td class="${status==="Match"?"match":"unmatch"}">${status}</td>`;
+        });
+
+        html += `</tr>`;
+    });
+
+    html += "</tbody></table>";
+
+    document.getElementById("resultContainer").innerHTML = html;
+
+    buildFilterDropdowns();
+}
+
+function buildFilterDropdowns(){
+
+    const table = document.getElementById("resultTable");
+    const headers = table.querySelectorAll("thead th");
+
+    headers.forEach((th, colIndex)=>{
+
+        let values = new Set();
+
+        table.querySelectorAll("tbody tr").forEach(row=>{
+            let cell = row.cells[colIndex];
+            if(cell) values.add(cell.textContent.trim());
+        });
+
+        let dropdown = document.createElement("div");
+        dropdown.className = "filter-dropdown";
+        dropdown.style.display = "none";
+
+        dropdown.innerHTML = `<div onclick="applyFilter(${colIndex}, '')">All</div>`;
+
+        values.forEach(val=>{
+            dropdown.innerHTML += `<div onclick="applyFilter(${colIndex}, '${val}')">${val}</div>`;
+        });
+
+        th.appendChild(dropdown);
+    });
+}
+
+function toggleFilter(colIndex){
+
+    const table = document.getElementById("resultTable");
+    const dropdowns = table.querySelectorAll(".filter-dropdown");
+
+    dropdowns.forEach((dd, index)=>{
+        dd.style.display = (index === colIndex && dd.style.display !== "block") ? "block" : "none";
+    });
+}
+
+function applyFilter(colIndex, value){
+
+    const table = document.getElementById("resultTable");
+    const rows = table.querySelectorAll("tbody tr");
+
+    rows.forEach(row=>{
+        let cell = row.cells[colIndex];
+        if(!value || cell.textContent.trim() === value){
+            row.style.display = "";
+        } else {
+            row.style.display = "none";
+        }
+    });
+
+    table.querySelectorAll(".filter-dropdown").forEach(dd=> dd.style.display = "none");
+}
+
+
+function filterTable(){
+
+    const table = document.getElementById("resultTable");
+    const inputs = table.querySelectorAll("thead input");
+    const rows = table.querySelectorAll("tbody tr");
+
+    rows.forEach(row=>{
+        let show = true;
+
+        inputs.forEach((input, index)=>{
+            let filterValue = input.value.toLowerCase();
+            let cell = row.cells[index];
+
+            if(filterValue && cell){
+                if(!cell.textContent.toLowerCase().includes(filterValue)){
+                    show = false;
+                }
+            }
+        });
+
+        row.style.display = show ? "" : "none";
+    });
+}
+
+
+function renderMultiColumnTable(data, groupedFiles, fileNames){
+
+    let html = `<table id="resultTable" class="display"><thead><tr><th>Key</th>`;
+
+    groupedFiles.forEach((file,index)=>{
+        file.columns.forEach(col=>{
+            html += `<th>${fileNames[index]} - ${col}</th>`;
+        });
+    });
+
+    html += `<th>Status</th></tr></thead><tbody>`;
+
+    data.forEach(row=>{
+        html += `<tr><td>${row.Key}</td>`;
+
+        groupedFiles.forEach((file,index)=>{
+            file.columns.forEach(col=>{
+
+                let val = row[`${fileNames[index]}_${col}`];
+
+                let formatted = val !== undefined ?
+                    Number(val).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})
+                    : "";
+
+                html += `<td>${formatted}</td>`;
+            });
+        });
+
+        html += `<td>${row.Status}</td></tr>`;
+    });
+
+    html += "</tbody></table>";
+
+    document.getElementById("resultContainer").innerHTML = html;
+
+    $('#resultTable').DataTable();
+}
+
+function renderSummary(total, matched, unmatched, missing){
+
+    let summaryHTML = `
+    <div style="display:flex; gap:20px; margin-top:20px;">
+
+        <div class="card total">
+            <h3>${total}</h3>
+            <p>Total Keys</p>
+        </div>
+
+        <div class="card matchCard">
+            <h3>${matched}</h3>
+            <p>Matched</p>
+        </div>
+
+        <div class="card unmatchCard">
+            <h3>${unmatched}</h3>
+            <p>Unmatched</p>
+        </div>
+
+        <div class="card missingCard">
+            <h3>${missing}</h3>
+            <p>Missing</p>
+        </div>
+
+    </div>
+    `;
+
+    document.getElementById("resultContainer").innerHTML = summaryHTML;
+}
+
+function renderTable(data){
+
+    let html = `<table id="resultTable"><thead><tr>`;
+
+    filesData.forEach((file,index)=>{
+
+        // Remove file extension
+        let cleanName = file.name.replace(/\.[^/.]+$/, "");
+
+        html += `<th>${cleanName} Key</th>`;
+        html += `<th>${cleanName} Amount</th>`;
+    });
+
+    html += `<th>Status</th></tr></thead><tbody>`;
+
+    data.forEach(row=>{
+        html += `<tr>`;
+
+        filesData.forEach((file,index)=>{
+            html += `<td>${row[`key_${index}`] ?? ""}</td>`;
+            let amount = row[`amt_${index}`];
+
+let formattedAmount = "";
+if(amount !== "" && amount !== undefined){
+    formattedAmount = Number(amount).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
+}
+
+html += `<td>${formattedAmount}</td>`;
+        });
+
+        html += `<td class="${row.Status==="Match"?"match":"unmatch"}">${row.Status}</td>`;
+        html += `</tr>`;
+    });
+
+    html += "</tbody></table>";
+
+    document.getElementById("resultContainer").innerHTML += html;
+}
+
+
+function exportExcel(){
+    const table = document.getElementById("resultTable");
+    const wb = XLSX.utils.table_to_book(table,{sheet:"Reconciliation"});
+    XLSX.writeFile(wb,"Reconciliation_Output.xlsx");
+}
+
+</script>
+</body>
+</html>
